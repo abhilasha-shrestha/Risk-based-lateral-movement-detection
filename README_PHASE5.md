@@ -28,7 +28,7 @@ Sign in as the admin, then create analyst / viewer accounts on the **Admin** pag
 | Alert queue | Every alert with score, top signal, path, triage status. **Investigate** and **⬇ PDF** per row. Live mode = newest first, auto-refresh. |
 | Investigate | Score ring, signal breakdown, **animated attack graph** (built in Neo4j on demand, replayed step by step, path highlighted), triage form, ⬇ report. |
 | Live monitor | Lab network map from the listener's data; hosts pulse on new logons, red links raised alerts; event feed. |
-| Admin | Add / lock / unlock analysts, audit log, 5 fixed maintenance commands. |
+| Admin | Add / lock / unlock analysts, audit log. |
 
 Demo flow: start `ingest/listener.py`, open **Live monitor**, run
 `python demo/simulate_attack.py --speed 1`, watch the hosts light up, click
@@ -48,7 +48,6 @@ Demo flow: start `ingest/listener.py`, open **Live monitor**, run
 | SQL / Cypher injection | Parameterized queries only; no free-text SQL anywhere |
 | XSS / CSRF | User and DB text HTML-escaped; graph JSON escapes `<`; Streamlit XSRF protection on, cross-origin refused |
 | Information leaks | `showErrorDetails = false`; generic error messages, detail only in server logs |
-| Admin misuse | 5 whitelisted commands, each needs password re-entry + confirmation |
 | Accountability | Append-only `audit_log` (trigger blocks UPDATE / DELETE / TRUNCATE) |
 
 ## Validation layers

@@ -1,6 +1,6 @@
 # Security and validation tests
 
-**30 / 30 passed** · run 2026-12-05 20:06 on the live PostgreSQL + Neo4j databases; every case runs in a transaction that is rolled back.
+**30 / 30 passed** · run 2026-12-05 21:21 on the live PostgreSQL + Neo4j databases; every case runs in a transaction that is rolled back.
 
 | # | Area | Test case | Expected | Result | Observed |
 |---|---|---|---|---|---|
@@ -9,7 +9,7 @@
 | 3 | **Login** | Five wrong passwords, then the right one | Locked; correct password refused | **Pass** | locked after 5; right password refused |
 | 4 | **Login** | Admin unlocks the account, user signs in | Counter reset to 0, sign-in succeeds | **Pass** | unlocked, counter 0, signed in |
 | 5 | **Session** | Idle 16 min; account locked mid-session | Session expired; locked account signed out at once | **Pass** | 16 min idle -> expired; lock -> session ended |
-| 6 | **Passwords** | Inspect the stored password | bcrypt hash ($2b$12$...), plaintext nowhere | **Pass** | $2b$12$jluqR... (60 chars) |
+| 6 | **Passwords** | Inspect the stored password | bcrypt hash ($2b$12$...), plaintext nowhere | **Pass** | $2b$12$jxcsS... (60 chars) |
 | 7 | **Accounts** | Password "abc", "abcdefgh"; username "Bob Smith!" | All three rejected (app layer) | **Pass** | 3/3 rejected |
 | 8 | **Duplicates** | Same username twice; direct SQL duplicate insert | Form error / UniqueViolation | **Pass** | "Username 'test_hank' is already taken." / UniqueViolation |
 | 9 | **Roles** | Viewer tries reconstruct, triage, download | AccessDenied x3, each audited | **Pass** | 3 refused, 3 access_denied rows |

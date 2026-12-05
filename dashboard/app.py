@@ -95,6 +95,5 @@ with st.sidebar:
     if st.button("Sign out", use_container_width=True):
         sign_out("logout")
         st.rerun()
-    st.caption("A high score is a reason to look, not proof a person is malicious.")
 
 PAGES[st.session_state["nav"]](user)

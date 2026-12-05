@@ -26,7 +26,12 @@ RETURN [n IN nodes(p) | n.host_id]       AS hosts,
 ORDER BY len DESC,
          reduce(s=0, x IN r | s + (CASE WHEN x.sensitive THEN 2 ELSE 0 END)
                                    + (CASE WHEN x.switch    THEN 2 ELSE 0 END)
-                                   + (CASE WHEN x.new_host  THEN 1 ELSE 0 END)) DESC
+                                   + (CASE WHEN x.new_host  THEN 1 ELSE 0 END)) DESC,
+         // tie-break: equal paths -> the one ending in the alert's own logon,
+         // then the most recent, most compact run (never an arbitrary older duplicate)
+         CASE WHEN last(r).event_id = $trig THEN 1 ELSE 0 END DESC,
+         last(r).ts DESC,
+         head(r).ts DESC
 LIMIT 1
 """
 
@@ -47,9 +52,12 @@ def reconstruct_alert(alert_id, cur, session):
     Returns a dict describing the path."""
     dst_host, n_edges = P.project(cur, session, alert_id)
 
+    cur.execute("SELECT trigger_event_id FROM alert WHERE alert_id = %s", (alert_id,))
+    trig = cur.fetchone()[0]
+
     rec = None
     if n_edges:
-        rec = session.run(RECONSTRUCT_CYPHER, aid=alert_id, dst=dst_host).single()
+        rec = session.run(RECONSTRUCT_CYPHER, aid=alert_id, dst=dst_host, trig=trig).single()
 
     # write hops
     cur.execute("DELETE FROM alert_path_hop WHERE alert_id = %s", (alert_id,))
@@ -66,9 +74,6 @@ def reconstruct_alert(alert_id, cur, session):
         n_hops = len(events)
     else:
         # no movement chain: single-host path = just the trigger event
-        cur.execute(
-            "SELECT trigger_event_id FROM alert WHERE alert_id = %s", (alert_id,))
-        trig = cur.fetchone()[0]
         cur.execute(
             "INSERT INTO alert_path_hop (alert_id, hop_order, event_id) VALUES (%s,0,%s)",
             (alert_id, trig),

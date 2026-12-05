@@ -1,20 +1,12 @@
-"""Admin — analyst accounts, audit log, fixed maintenance commands."""
+"""Admin — analyst accounts and the audit log."""
 from __future__ import annotations
 
-import pandas as pd
 import streamlit as st
 
-from core import auth, maintenance as M, theme as T
+from core import auth, theme as T
 from core import validation as V
-from core.db import df, get_driver, transaction
+from core.db import df, transaction
 from views.common import guarded, header
-
-
-def _run_cmd(cur, user, cmd, pw, ok):
-    if cmd == "VERIFY_GRAPH_EMPTY":
-        with get_driver() as driver:
-            return M.run(cur, user, cmd, pw, ok, driver=driver)
-    return M.run(cur, user, cmd, pw, ok)
 
 
 def render(user):
@@ -24,8 +16,8 @@ def render(user):
         st.error("Access denied: the Admin page needs the admin role.")
         return
 
-    header("Admin", "Analyst accounts, the audit trail and maintenance commands.")
-    t1, t2, t3 = st.tabs(["👥  Analysts", "📜  Audit log", "🛠  Maintenance"])
+    header("Admin", "Analyst accounts and the audit trail.")
+    t1, t2 = st.tabs(["👥  Analysts", "📜  Audit log"])
 
     # ------------------------------------------------------------ analysts
     with t1:
@@ -73,8 +65,8 @@ def render(user):
         act = c[1].multiselect("Actions", ["login_ok", "login_fail", "login_locked", "logout",
                                            "session_timeout", "reconstruct", "graph_replay",
                                            "triage", "download", "analyst_create",
-                                           "analyst_unlock", "analyst_lock", "maintenance",
-                                           "maintenance_denied", "access_denied"])
+                                           "analyst_unlock", "analyst_lock",
+                                           "access_denied"])
         lim = c[2].select_slider("Rows", [50, 100, 250, 500], value=100)
         with transaction() as cur:
             log = df(cur, """SELECT ts, username, action, alert_id, detail FROM audit_log
@@ -85,22 +77,3 @@ def render(user):
         st.dataframe(log, hide_index=True, use_container_width=True)
         st.caption("The audit log is append-only: a database trigger blocks UPDATE, DELETE "
                    "and TRUNCATE.")
-
-    # ------------------------------------------------------------ maintenance
-    with t3:
-        with st.form("maint", clear_on_submit=True):
-            cmd = st.selectbox("Command", list(M.COMMANDS),
-                               format_func=lambda k: f"{k}  ·  {M.COMMANDS[k]}")
-            pw = st.text_input("Re-enter your password", type="password", max_chars=72)
-            ok = st.checkbox("I confirm I want to run this command")
-            go = st.form_submit_button("Run command", use_container_width=True)
-        if go:
-            with st.spinner(f"Running {cmd}…"):
-                res, err = guarded(_run_cmd, user, cmd, pw, ok)
-            if err:
-                st.error(err)
-            else:
-                msg, rows = res
-                st.success(msg)
-                if rows:
-                    st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)

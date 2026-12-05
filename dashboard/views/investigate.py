@@ -16,22 +16,6 @@ def _build(cur, user, aid):
         return graph.build_attack_graph(cur, session, user, aid)
 
 
-def _pipeline(g):
-    s = g["stats"]
-    step3 = ("Cypher traversal skipped: path already stored (no double bonus)"
-             if g["replay"] else f"Longest time-ordered path: {s['hops']} hop(s), +{g['bonus']} bonus")
-    steps = [
-        ("pg", "1 · PostgreSQL", f"{s['pulled']} movement edge(s) in the actor's 24 h window"),
-        ("neo", "2 · Neo4j MERGE", f"{s['nodes_in_neo']} Host nodes · {s['edges']} MOVE edges"),
-        ("neo", "3 · Cypher", step3),
-        ("pg", "4 · PostgreSQL", "ALERT_PATH_HOP + score " + str(g["final_score"])),
-        ("ok", "5 · Teardown", f"Neo4j nodes left: {s['left']} · {s['ms']} ms total"),
-    ]
-    st.markdown("<div class='pipe'>" + "".join(
-        f"<div class='step {c}' style='animation-delay:{i * .12}s'><b>{t}</b>{esc(d)}</div>"
-        for i, (c, t, d) in enumerate(steps)) + "</div>", unsafe_allow_html=True)
-
-
 def _reasons_chart(rs):
     """One aligned row per signal: name and detail, a bar scaled to the
     largest signal, and the points. Plain HTML so labels never overlap."""
@@ -127,7 +111,6 @@ def render(user):
                     unsafe_allow_html=True)
         if aid in graphs:
             g = graphs[aid]
-            _pipeline(g)
             component.attack_graph(g)
         else:
             st.markdown(
