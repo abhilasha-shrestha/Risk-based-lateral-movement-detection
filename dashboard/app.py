@@ -1,154 +1,100 @@
-"""Analyst investigation dashboard (Phase 3).
+"""Lateral Movement Investigation — analyst dashboard (Phase 5 UI).
 
-Three views, per IMPLEMENTATION_PLAN.md Phase 3:
-  1. Alert queue      — alerts by score, with the top reason inline
-  2. Alert detail     — score breakdown (one bar per reason) + context
-  3. Path view        — the reconstructed Host-A -> B -> C chain
+Pages: Alert queue · Investigate · Live monitor · Admin (admins only),
+behind an analyst sign-in. The detection backend (etl/, detect/, graph/,
+ingest/) is used unchanged; see README_PHASE5.md.
 
-The graph is built ON DEMAND: a path is reconstructed only when you open
-an alert and click Reconstruct. Run with:
+Run from the repo root (so .streamlit/config.toml is picked up):
     streamlit run dashboard/app.py
+First time only:
+    python dashboard/migrate.py          # adds analyst/triage/audit tables + an admin
 """
 from __future__ import annotations
 import sys
-import time
+from datetime import datetime
 from pathlib import Path
 
-import pandas as pd
 import streamlit as st
 
-ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "etl"))
-sys.path.insert(0, str(ROOT / "graph"))
-from common import connect          # noqa: E402
-from neo import get_driver          # noqa: E402
-import reconstruct as R             # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-st.set_page_config(page_title="Lateral Movement Investigation", layout="wide")
+st.set_page_config(page_title="Lateral Movement Investigation", page_icon="🛡️",
+                   layout="wide", initial_sidebar_state="expanded")
 
+from core import auth, audit, theme as T          # noqa: E402
+from core.db import transaction                     # noqa: E402
+from core.validation import esc                     # noqa: E402
+from views import login, queue, investigate, live, admin   # noqa: E402
 
-def q(sql, params=None):
-    with connect() as conn, conn.cursor() as cur:
-        cur.execute(sql, params or ())
-        cols = [c.name for c in cur.description]
-        return pd.DataFrame(cur.fetchall(), columns=cols)
+st.markdown(T.CSS, unsafe_allow_html=True)
 
-
-def run_reconstruct(alert_id: int):
-    with connect() as conn, conn.cursor() as cur, get_driver() as driver:
-        with driver.session() as session:
-            res = R.reconstruct_alert(alert_id, cur, session)
-        conn.commit()
-    return res
+PAGES = {
+    "Alert queue": queue.render,
+    "Investigate": investigate.render,
+    "Live monitor": live.render,
+    "Admin": admin.render,
+}
+ICONS = {"Alert queue": "▤", "Investigate": "◎", "Live monitor": "◉", "Admin": "⚙"}
 
 
-# ---------------------------------------------------------------- sidebar
-st.sidebar.title("Lateral Movement")
-st.sidebar.caption("Risk-based investigation — CERT r4.2 + synthetic")
-min_score = st.sidebar.slider("Minimum score", 50, 100, 50, 5)
-only_truth = st.sidebar.checkbox("Only labeled (ground truth)", value=False)
-live = st.sidebar.checkbox("Live mode (auto-refresh)", value=False,
-                           help="For the demo: re-query every few seconds so new alerts appear")
-refresh_s = st.sidebar.slider("Refresh seconds", 2, 10, 3) if live else None
+def sign_out(reason: str = "logout"):
+    user = st.session_state.get("user")
+    if user:
+        try:
+            with transaction() as cur:
+                audit.log(cur, user["username"], reason)
+        except Exception:
+            pass
+    for k in list(st.session_state.keys()):
+        del st.session_state[k]
+    if reason == "session_timeout":
+        st.session_state["flash"] = "You were signed out after 15 minutes of inactivity."
 
-st.sidebar.markdown("---")
-st.sidebar.info("This tool scores events for **investigation**. "
-                "A high score is a reason to look, not proof a person is malicious.")
 
-# ---------------------------------------------------------------- queue
-truth_join = (
-    "JOIN redteam_label l ON l.event_id = a.trigger_event_id" if only_truth
-    else "LEFT JOIN redteam_label l ON l.event_id = a.trigger_event_id"
-)
-queue = q(f"""
-    SELECT a.alert_id, a.detected_ts, a.causal_user_id AS user,
-           COALESCE(u.roles,'?') AS role, a.score, a.rule_triggered AS top_signal,
-           (l.event_id IS NOT NULL) AS labeled,
-           (SELECT count(*) FROM alert_path_hop h WHERE h.alert_id=a.alert_id) AS path_hops
-    FROM alert a
-    LEFT JOIN app_user u ON u.user_id = a.causal_user_id
-    {truth_join}
-    WHERE a.score >= %s
-    GROUP BY a.alert_id, a.detected_ts, a.causal_user_id, u.roles, a.score,
-             a.rule_triggered, l.event_id
-    ORDER BY a.score DESC, a.detected_ts
-    LIMIT 300
-""", (min_score,))
-
-c1, c2, c3, c4 = st.columns(4)
-c1.metric("Alerts shown", len(queue))
-c2.metric("Avg score", f"{queue['score'].mean():.0f}" if len(queue) else "—")
-c3.metric("Labeled (TP)", int(queue["labeled"].sum()) if len(queue) else 0)
-c4.metric("Neo4j nodes at rest", "0  (on-demand)")
-
-st.subheader("Alert queue")
-st.dataframe(queue, use_container_width=True, hide_index=True)
-
-# ---------------------------------------------------------------- detail
-st.subheader("Investigate an alert")
-if len(queue):
-    aid = st.selectbox("Alert", queue["alert_id"].tolist(),
-                       format_func=lambda x: f"#{x}  (score "
-                       f"{int(queue.loc[queue.alert_id==x,'score'].iloc[0])}, "
-                       f"{queue.loc[queue.alert_id==x,'user'].iloc[0]})")
-
-    head = q("""SELECT a.alert_id, a.detected_ts, a.causal_user_id, u.roles,
-                       a.score, a.rule_triggered, a.trigger_event_id,
-                       (SELECT source FROM redteam_label l
-                         WHERE l.event_id=a.trigger_event_id LIMIT 1) AS label_source
-                FROM alert a LEFT JOIN app_user u ON u.user_id=a.causal_user_id
-                WHERE a.alert_id=%s""", (aid,)).iloc[0]
-
-    left, right = st.columns([1, 1])
-    with left:
-        st.markdown(f"### Alert #{int(head.alert_id)} — score "
-                    f"**{int(head.score)}/100**")
-        st.write(f"**User:** {head.causal_user_id}  ({head.roles or '?'})")
-        st.write(f"**When:** {head.detected_ts}")
-        st.write(f"**Top signal:** {head.rule_triggered}")
-        if head.label_source:
-            st.success(f"Ground truth: labeled **{head.label_source}**")
+# ------------------------------------------------------------ session gate
+user = st.session_state.get("user")
+if user:
+    if auth.is_expired(st.session_state.get("last_seen")):
+        sign_out("session_timeout")
+        user = None
+    else:
+        with transaction() as cur:
+            fresh = auth.refresh(cur, user)
+        if fresh is None:                       # locked or removed meanwhile
+            sign_out("logout")
+            st.session_state["flash"] = "Your account is no longer active."
+            user = None
         else:
-            st.caption("Not in the ground-truth set (either a false positive "
-                       "or an unlabeled real anomaly).")
+            st.session_state["user"] = user = fresh
+            st.session_state["last_seen"] = datetime.now()
 
-        reasons = q("""SELECT signal, points, detail FROM alert_reason
-                       WHERE alert_id=%s ORDER BY points DESC""", (aid,))
-        st.markdown("**Why it fired (score breakdown):**")
-        st.bar_chart(reasons.set_index("signal")["points"], horizontal=True)
-        st.dataframe(reasons, use_container_width=True, hide_index=True)
+if not user:
+    login.render()
+    st.stop()
 
-    with right:
-        st.markdown("### Attack path")
-        if st.button("Reconstruct path (build subgraph in Neo4j)"):
-            with st.spinner("Projecting ±24 h into Neo4j and traversing..."):
-                res = run_reconstruct(int(aid))
-            st.success(f"{res['hops']} hops, +{res['bonus']} path bonus")
+# ------------------------------------------------------------ sidebar
+with st.sidebar:
+    st.markdown(
+        f"""<div style="display:flex;align-items:center;gap:.6rem;margin:.2rem 0 1.2rem 0">
+              <div style="width:42px;height:42px;border-radius:12px;background:#F5EFEA;border:1px solid #DCD3CE;
+                   display:flex;align-items:center;justify-content:center;font-size:1.4rem">🛡️</div>
+              <div><div style="font-weight:700;font-size:1.05rem;line-height:1.1">Lateral Movement</div>
+                   <div style="font-size:.78rem;opacity:.8">Risk-based investigation</div></div>
+            </div>""", unsafe_allow_html=True)
+    options = [p for p in PAGES if p != "Admin" or auth.can(user, "admin")]
+    if st.session_state.get("nav") not in options:
+        st.session_state["nav"] = options[0]
+    st.radio("Navigate", options, key="nav", label_visibility="collapsed",
+             format_func=lambda p: f"{ICONS[p]}   {p}")
+    st.markdown("<div style='height:1.2rem'></div>", unsafe_allow_html=True)
+    st.markdown(
+        f"""<div class="sb-box" style="border-radius:12px;padding:.6rem .75rem;
+                 font-size:.85rem">Signed in as <b>{esc(user['username'])}</b><br>
+                 <span style="opacity:.8">role: {esc(user['role'])}</span></div>""",
+        unsafe_allow_html=True)
+    if st.button("Sign out", use_container_width=True):
+        sign_out("logout")
+        st.rerun()
+    st.caption("A high score is a reason to look, not proof a person is malicious.")
 
-        path = q("""SELECT h.hop_order, e.ts, e.src_host_id, e.dst_host_id,
-                           e.source_user_id AS actor, e.target_user_id AS account,
-                           ho.sensitivity
-                    FROM alert_path_hop h
-                    JOIN login_event e ON e.event_id=h.event_id
-                    LEFT JOIN host ho ON ho.host_id=e.dst_host_id
-                    WHERE h.alert_id=%s ORDER BY h.hop_order""", (aid,))
-        if len(path):
-            chain = []
-            if path.iloc[0].src_host_id:
-                chain.append(str(path.iloc[0].src_host_id))
-            for _, r in path.iterrows():
-                tag = " 🔑" if r.actor != r.account else ""
-                sens = " ⚠️" if r.sensitivity == "high" else ""
-                chain.append(f"{r.dst_host_id}{tag}{sens}")
-            st.markdown("**" + "  →  ".join(chain) + "**")
-            st.caption("🔑 = credential switch   ⚠️ = sensitive host")
-            st.dataframe(path, use_container_width=True, hide_index=True)
-        else:
-            st.info("No path reconstructed yet — click the button above.")
-else:
-    st.info("No alerts at this score threshold.")
-
-# live demo: re-run periodically so new alerts surface without a manual reload
-if live:
-    time.sleep(refresh_s)
-    st.rerun()
+PAGES[st.session_state["nav"]](user)

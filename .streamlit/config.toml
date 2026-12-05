@@ -1,0 +1,28 @@
+# Dashboard config: picked up when you run `streamlit run dashboard/app.py`
+# from the repo root.
+
+[server]
+# CSRF protection for the websocket/upload endpoints
+enableXsrfProtection = true
+# true = cross-origin requests are REFUSED (Streamlit's naming)
+enableCORS = true
+# nothing in the app accepts uploads
+maxUploadSize = 1
+headless = true
+
+[client]
+# show a short message instead of a Python stack trace
+showErrorDetails = false
+toolbarMode = "viewer"
+showSidebarNavigation = false
+
+[browser]
+gatherUsageStats = false
+
+[theme]
+base = "light"
+primaryColor = "#658689"
+backgroundColor = "#F5EFEA"
+secondaryBackgroundColor = "#EDE4DC"
+textColor = "#2F3E40"
+font = "sans serif"

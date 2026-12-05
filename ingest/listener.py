@@ -102,7 +102,7 @@ class Handler(socketserver.StreamRequestHandler):
                 if not m:
                     continue
                 dst_host, tag, msg = m.group(1), m.group(2), m.group(3)
-                if tag != "sshd":
+                if tag not in ("sshd", "sshd-session"):
                     continue
                 s = SSH_RE.search(msg)
                 if not s:

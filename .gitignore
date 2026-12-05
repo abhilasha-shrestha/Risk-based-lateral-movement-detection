@@ -28,3 +28,5 @@ part-00000-*.csv
 # Streamlit / scratch
 /tmp/streamlit.log
 *.log
+# Admin CREATE_BACKUP output
+backups/

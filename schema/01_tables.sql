@@ -1,16 +1,3 @@
--- =====================================================================
--- Risk-Based Lateral Movement Investigation — schema (tables)
--- Target: PostgreSQL 16
--- Maps the ER diagram. Deviations from the diagram are the agreed
--- changes C1-C4 (see IMPLEMENTATION_PLAN.md §3); each is marked below.
---
--- Naming note: the ER entity USER is created here as table `app_user`,
--- because USER is a reserved word in SQL. It is the same entity.
--- =====================================================================
-
--- ---------------------------------------------------------------------
--- USER  (ER: USER)   — enriched from CERT LDAP snapshots
--- ---------------------------------------------------------------------
 CREATE TABLE app_user (
     user_id          VARCHAR(64)  PRIMARY KEY,          -- e.g. CEL0561
     username_hash    VARCHAR(255),                      -- sha256 of real name
@@ -30,17 +17,14 @@ CREATE TABLE app_user (
 COMMENT ON COLUMN app_user.terminated_date IS
   'Derived: first LDAP month the user disappears. A logon after this date is a strong signal.';
 
--- ---------------------------------------------------------------------
--- HOST  (ER: HOST)
--- C2: added `sensitivity` to support sensitive-host awareness.
--- ---------------------------------------------------------------------
+
 CREATE TABLE host (
     host_id        VARCHAR(64)  PRIMARY KEY,            -- e.g. PC-6056
     hostname_hash  VARCHAR(255),
     host_type      VARCHAR(50)  DEFAULT 'workstation',  -- workstation|server|dc|fileserver
     origin         VARCHAR(50)  DEFAULT 'CERT',
     ip_address     VARCHAR(45),                          -- filled by synthesize.py
-    sensitivity    VARCHAR(10)  DEFAULT 'low'
+    sensitivity    VARCHAR(20)  DEFAULT 'low'
                    CHECK (sensitivity IN ('low','medium','high'))   -- C2
 );
 
@@ -108,9 +92,13 @@ CREATE TABLE alert (
 CREATE TABLE alert_reason (
     reason_id  BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     alert_id   BIGINT REFERENCES alert(alert_id) ON DELETE CASCADE,
-    signal     VARCHAR(50),       -- e.g. new_host, failed_then_success
+    signal     VARCHAR(100),      -- e.g. new_host, failed_then_success
     points     INTEGER,
-    detail     TEXT               -- human-readable, e.g. "host PC-8865 never seen for CCA0046"
+    detail     TEXT,              -- human-readable, e.g. "host PC-8865 never seen for CCA0046"
+    -- ER models ALERT_REASON as a weak entity keyed (alert_id, signal).
+    -- reason_id is a surrogate convenience key; this constraint keeps the
+    -- diagram's identity: a signal can fire at most once per alert.
+    UNIQUE (alert_id, signal)
 );
 
 -- ---------------------------------------------------------------------
