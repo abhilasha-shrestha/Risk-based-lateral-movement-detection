@@ -25,8 +25,8 @@ An **alert is created when the score reaches 50** (`THRESHOLD` in `detect/signal
 | `new_host` | 25 | the (user, host) pair is not in `user_host_baseline` |
 | `new_host_for_role` | 10 | the host is new to the user **and** no one with that role used it before 2010-03-01 |
 | `unusual_time` | 15 | the hour is outside the user's usual hours in the baseline |
-| `after_hours` | 10 | the hour is 22:00 or later, or before 06:00 |
-| `rapid_movement` | 20 | the user logged on to 3 or more distinct hosts within 60 min (this logon included) |
+| `after_hours` | 10 | the hour (IST) is 22:00 or later, or before 06:00 |
+| `rapid_movement` | 20 | the user logged on to 3 or more distinct hosts within 15 min (this logon included) |
 | `failed_then_success` | 25 | 3 or more failed logons for the same user and host in the 15 min before this success |
 | `sensitive_destination` | 20 | the destination host has `sensitivity = 'high'` |
 | `credential_switch` | 15 | the acting user is not the account that was used |
@@ -63,7 +63,7 @@ Assume the run happens during the day, nothing ran in the hour before it, and th
 | 1 | alice logs on to ws-01 from foothold | new_host, new_host_for_role | 35 | no |
 | 2 | 4 failed logons for bob on ws-01 | none (failures are not scored) | – | no |
 | 3 | bob logs on to ws-01 successfully | new_host, new_host_for_role, **failed_then_success** | **60** | **YES** |
-| 4 | bob moves ws-01 → jump-01 | new_host, new_host_for_role (2 hosts in 60 min, not enough for rapid_movement) | 35 | no |
+| 4 | bob moves ws-01 → jump-01 | new_host, new_host_for_role (2 hosts in 15 min, not enough for rapid_movement) | 35 | no |
 | 5 | bob moves jump-01 → fileserver-01 | new_host, new_host_for_role, **sensitive_destination**, **rapid_movement** (3 hosts) | **75** | **YES** |
 | 6 | Reconstruct the step-5 alert | path foothold → ws-01 → jump-01 → fileserver-01: 3 hops (+10) ending on a sensitive host (+15) | **100** | updated |
 
@@ -73,11 +73,11 @@ Assume the run happens during the day, nothing ran in the hour before it, and th
 |---|---|---|---|---|---|
 | A1 | **Brute force then success** on any host | `ssh bob@ws-02`: wrong password 3+ times, then the correct one | base + failed_then_success | 60 | **YES** |
 | A2 | **Direct login to the sensitive host** | `ssh alice@fileserver-01` (correct password, first try) | base + sensitive_destination | 55 | **YES** |
-| A3 | **Rapid movement**: 3 different hosts within 60 min | `alice`: ws-01, then ws-02, then jump-01 | base + rapid_movement on the 3rd host | 55 | **YES** (on the 3rd login) |
+| A3 | **Rapid movement**: 3 different hosts within 15 min | `alice`: ws-01, then ws-02, then jump-01 | base + rapid_movement on the 3rd host | 55 | **YES** (on the 3rd login) |
 | A4 | **Brute force on the sensitive host** | wrong password 3+ times, then the correct one, on fileserver-01 | base + failed_then_success + sensitive_destination | 80 | **YES** |
 | A5 | **Full chain** (the same as 2a by hand) | follow `attack/demo_runbook.md` | see 2a | 60 / 75 → 100 | **YES** (2 alerts) |
 | A6 | **After-hours login on a dormant account** | log in between 22:00 and 06:00 as a user whose last successful login was 30+ days ago | base + after_hours + dormant_account | 55 | **YES** |
-| A7 | **Re-running the simulator within 60 min** | run `simulate_attack.py` twice in a row | every bob login now sees 3+ hosts in the window (rapid_movement) | ws-01: 80, jump-01: 55, fileserver-01: 75 | **YES** (3 alerts in the 2nd run) |
+| A7 | **Re-running the simulator within 15 min** | run `simulate_attack.py` twice in a row | every bob login now sees 3+ hosts in the window (rapid_movement) | ws-01: 80, jump-01: 55, fileserver-01: 75 | **YES** (3 alerts in the 2nd run) |
 | A8 | **Unknown user** brute force | `ssh mallory@ws-01`: wrong 3+ times, then right (if the account exists on the VM) | the listener creates `mallory` as LabUser; same as A1 | 60 | **YES** |
 
 ### 2c. Cases that do **not** raise an alert (for contrast)
@@ -87,7 +87,7 @@ Assume the run happens during the day, nothing ran in the hour before it, and th
 | N1 | Normal login (`ssh alice@ws-01`, correct password) | 35 | only the two "new host" signals fire |
 | N2 | 2 wrong passwords, then the correct one | 35 | failed_then_success needs 3 or more failures |
 | N3 | Normal login after hours (22:00–06:00) | 45 | after_hours (+10) alone is not enough |
-| N4 | Two hosts within an hour (ws-01 → jump-01) | 35 | rapid_movement needs 3 hosts |
+| N4 | Two hosts within 15 min (ws-01 → jump-01) | 35 | rapid_movement needs 3 hosts |
 | N5 | Only failed logins, never a success | – | failures are stored but never scored |
 | N6 | Malformed syslog line, non-sshd line, `logger` test line | – | the listener drops it; no row is written (test 29) |
 

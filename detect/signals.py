@@ -33,7 +33,7 @@ WEIGHTS = {
 
 # thresholds for the sequence-based signals
 RAPID_MIN_HOSTS   = 3      # distinct hosts ...
-RAPID_WINDOW_MIN  = 60     # ... within this many minutes
+RAPID_WINDOW_MIN  = 15     # ... within this many minutes
 FTS_MIN_FAILURES  = 3      # failed logons ...
 FTS_WINDOW_MIN    = 15     # ... before a success, same user+host
 DORMANT_DAYS      = 30     # gap since previous logon

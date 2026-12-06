@@ -207,7 +207,7 @@ them in Week 4 against the validation split and record the final table in the re
 | `new_host_for_role` | +10 | no user with the same LDAP role has ever used this host |
 | `unusual_time` | 15 | hour outside the user's `typical_hour_start..end` |
 | `after_hours` | +10 | 22:00–06:00 |
-| `rapid_movement` | 20 | ≥3 distinct hosts within 60 min |
+| `rapid_movement` | 20 | ≥3 distinct hosts within 15 min |
 | `failed_then_success` | 25 | ≥3 failures then success within 15 min |
 | `sensitive_destination` | 20 | `dst_host.sensitivity = 'high'` |
 | `credential_switch` | 15 | `source_user_id <> target_user_id` |

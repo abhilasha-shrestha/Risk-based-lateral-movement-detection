@@ -7,8 +7,18 @@ arguments / env and never import from the data directory.
 from __future__ import annotations
 import hashlib
 import os
+import time
 from datetime import datetime
 from pathlib import Path
+
+# Local time for live events and app timestamps: IST (UTC+05:30).
+# WSL runs on UTC, so datetime.now() in the listener / dashboard / tests
+# would otherwise stamp UTC. POSIX form needs no tzdata package.
+# CERT timestamps are parsed as naive values and are not affected.
+os.environ["TZ"] = "IST-05:30"
+if hasattr(time, "tzset"):          # not available on native Windows
+    time.tzset()
+PG_TIMEZONE = "Asia/Kolkata"        # Postgres session zone, for DEFAULT now()
 
 # repo root = parent of this etl/ dir; data lives in <root>/archive
 ROOT = Path(__file__).resolve().parent.parent
@@ -37,7 +47,8 @@ def dsn() -> str:
         f"port={os.environ.get('PGPORT', '5432')} "
         f"dbname={os.environ.get('PGDATABASE', 'lateral')} "
         f"user={os.environ.get('PGUSER', 'lmd')} "
-        f"password={os.environ.get('PGPASSWORD', 'lmd_pass')}"
+        f"password={os.environ.get('PGPASSWORD', 'lmd_pass')} "
+        f"options='-c timezone={PG_TIMEZONE}'"
     )
 
 
